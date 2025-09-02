@@ -18,6 +18,7 @@ from http import HTTPStatus as status
 from waldur_core.core import utils as core_utils
 from waldur_core.users.enums import InvitationState
 from waldur_core.structure import models as structure_models
+from waldur_core.core import models as core_models
 from waldur_core.structure.managers import get_connected_projects
 
 from waldur_mastermind.invoices import models as invoice_models
@@ -550,7 +551,7 @@ def customer_spend_info(request):
     if len(customer) == 0:
         response = JsonResponse({"error": "A customer must be provided."})
         response.status_code = status.BAD_REQUEST
-        return response
+        return response, len(customer)
 
     # get an optional "use_project_ids" query parameter
     use_project_ids = request.query_params.get("use_project_ids", "false").lower()
@@ -888,3 +889,320 @@ def fetch_job(request):
     response = JsonResponse({})
     response.status_code = status.OK
     return response
+
+# -------------------------------
+@api_view(["GET"])
+@authentication_classes([TokenAuthentication])
+@permission_classes([IsAuthenticated])
+def access_for_username(request):
+    """
+    Return the level of access available for the passed email address.
+    The aim of this API call is to allow, e.g. Keycloak, to determine whether
+    an identity connected to the specified email address is authorised
+    to access Waldur, and is thus allowed to log in.
+
+    It also allows collection of access metadata, e.g. which projects
+    a user belongs to, which platform they can access, and what account
+    should be used.
+
+    The email address to check is passed as a required `email` query
+    parameter.
+
+    Note that this is only available to authenticated users, and a user
+    can only query emails addresses for which they have access (i.e.
+    a staff user can query any email address, but a non-staff user can
+    only query email addresses for projects in which they have this
+    level of access)
+
+    The returned JSON object is as follows:
+
+    {
+        "email": email_in_waldur,
+        "status": status_in_waldur,
+        "short_name": shortname_in_waldur,
+        "projects": projects as described below,
+        "invited_by": email of the user who invited this person, if invited
+        "reason": the reason for any rejection, if status is rejected
+    }
+
+    Where "projects" is a dictionary as follows, with key/value pairs
+    for each project the user with the email can access
+
+    {
+        "project-a": {
+            "name": "Project A",
+            "resources": [
+                {
+                    "name": "batch.cluster1.example",
+                    "username": "user.proj-a"
+                },
+                {
+                    "name": "batch.cluster2.example",
+                    "username": "user.proj-a"
+                }
+            ]
+        },
+        "project-b": {
+            "name": "Project B",
+            "resources": [
+                {
+                    "name": "batch.cluster2.example",
+                    "username": "user.proj-b"
+                }
+            ]
+        }
+    }
+
+    """
+    user = request.user
+
+    logger.warning(f"User = {user}")
+
+    if not (user.is_authenticated or user.is_active):
+        response = JsonResponse({})
+        response.status_code = status.UNAUTHORIZED
+        logger.warning("User is not authorized")
+        return response
+
+    short_name = request.query_params.get("short_name")
+
+    if not short_name:
+        response = JsonResponse({"error": "A short name must be provided."})
+        response.status_code = status.BAD_REQUEST
+        return response
+
+    # customers = structure_models.Customer.objects.all()
+
+    users = structure_models.User.objects.all()
+    logger.warning(f"Number of users are {len(users)}")
+
+    for user in users:
+        if user.unix_username:
+            logger.warning(f"unix username {user.unix_username}")
+        else:
+            logger.warning(f"Unix username not found")
+        if user.unix_username == short_name:
+            logger.warning(f"")
+            response = JsonResponse({"username": user.unix_username})
+            return response
+    # response = JsonResponse({"kitten":short_name})
+
+    return response
+
+@api_view(['GET'])
+@authentication_classes([TokenAuthentication])
+@permission_classes([IsAuthenticated])
+def whoami(request):
+    """
+    """
+
+    user = request.user 
+
+    if not (user.is_authenticated or user.is_active):
+        response = JsonResponse({})
+        response.status_code = status.UNAUTHORIZED
+        return response 
+    
+    name = request.query_params.get("name")
+
+    if not name:
+        response = JsonResponse({"error": "A name must be provided"})
+        response.status_code = status.BAD_REQUEST
+        return response
+
+    users = core_models.User.objects.all()
+
+    if len(users)>0:
+        for user in users:
+            logger.warning(f"User is: {user.full_name} & {user.full_name==name}")
+            if user.full_name==name:
+                response = JsonResponse({
+                "firstname": f"{user.first_name}",
+                "lastname": f"{user.last_name}",
+                "username": f"{user.username}",
+                "email": f"{user.email}",
+                "date_joined": f"{user.date_joined}",
+                "organization": f"{user.organization}",
+                "job_title": f"{user.job_title}",
+                "phone_number": f"{user.phone_number}",
+                })
+                return response
+            
+            response = JsonResponse({"error":"The name does not match or the user has been disabled."})
+    else:
+        response = JsonResponse({"No users found."})
+        
+    return response
+
+# projects.get_users() : return the users on the project
+@api_view(["GET"])
+@authentication_classes([TokenAuthentication])
+@permission_classes([IsAuthenticated])
+def list_project_users(request):
+    user = request.user
+    if not (user.is_authenticated or user.is_active):
+        response = JsonResponse({})
+        response.status_code = status.UNAUTHORIZED
+        return response
+
+    project_name = request.query_params.get("project_name")
+
+    if not project_name:
+        response = JsonResponse("A project name must be provided.")
+        response.status_code = status.BAD_REQUEST
+        return response
+
+    projects = structure_models.Project.objects.all()
+
+    if len(projects)>0:
+        for project in projects:
+            if project.name==project_name:
+                logger.warning(f"PROJECT MATCHED TO {project.name}")
+                users = project.get_users()
+                response = JsonResponse({
+                "name" : f"{project.name}",
+                "short_name" : f"{project.short_name}",
+                "start_date" : f"{project.start_date}",
+                "end_date" : f"{project.end_date}",
+                "customer" : f"{project.customer}",
+                "number_of_users" : f"{len(users)}",
+                "users" : f"{[user.full_name for user in users]}",
+                "user_emails": f"{[user.email for user in users]}",
+                "user_organizations": f"{[user.organization for user in users]}"
+                })
+
+                return response 
+            
+            response = JsonResponse({f"Project name {project_name} does not match with existing projects."})
+
+    else:
+        response = JsonResponse({"There are no projects."})
+    return response
+
+@api_view(["GET"])
+@authentication_classes([TokenAuthentication])
+@permission_classes([IsAuthenticated])
+def list_users_in_customer(request):
+    user = request.user
+
+    if not (user.is_authenticated or user.is_active):
+        response = JsonResponse({})
+        response.status_code = status.UNAUTHORIZED
+        return response
+
+    customer_name = request.query_params.get("customer_name")
+
+    if not customer_name:
+        response = JsonResponse("A customer name must be provided.")
+        response.status_code = status.BAD_REQUEST
+        return response
+
+    customers = structure_models.Customer.objects.all()
+
+    if len(customers)>0:
+        for customer in customers:
+            if customer.name==customer_name:
+                users = customer.get_users()
+                # projects = customer.projects.all()
+                response = JsonResponse({
+                "customer_name": customer.name,
+                "number_of_users": len(users),
+                "users_full_name": users.full_name,
+                "users_short_names": users.short_name,
+                "users_organization": users.organization})
+
+                return response 
+            
+            response = JsonResponse({f"Customer name {customer_name} does not match with existing customers."})
+
+    else:
+        response = JsonResponse({"There are no customers."})
+    return response
+
+
+
+@api_view(["GET"])
+@authentication_classes([TokenAuthentication])
+@permission_classes([IsAuthenticated])
+def project_short_name(request):
+    user = request.user
+
+    if not (user.is_authenticated or user.is_active):
+        response = JsonResponse({})
+        response.status_code = status.UNAUTHORIZED
+        return response
+
+    project_name = request.query_params.get("project_name") # either project_name or customer_name
+    logger.error(f"\n {project_name} \n")
+    if not project_name:
+        response = JsonResponse({"error": "A project name must be provided."})
+        response.status_code = status.BAD_REQUEST
+        return response
+
+    customer_name = request.query_params.get("customer_name") # either project_name or customer_name
+    logger.error(f"\n {customer_name} \n")
+
+    if not customer_name:
+        response = JsonResponse({"error": "A customer name must be provided."})
+        response.status_code = status.BAD_REQUEST
+        return response
+
+    try:
+        customer = structure_models.Customer.objects.get(name=f"{customer_name}")
+        customer_project = customer.projects.get(name=f"{project_name}")
+        logger.error(f"{customer} and {customer_project}")
+        # project = structure_models.Project.objects.all()
+        # project = structure_models.Project.objects.get(name=name)
+
+        if customer_project:
+            logger.error(f"{customer_project} exists")
+            response = JsonResponse({f"{customer_project.name}": f"{customer_project.short_name}"})
+            logger.error(f"{response}")
+        return response
+
+    except Exception as e:
+        response = JsonResponse({"error": f"Customer name {customer_name} does not match with existing customers or Project {project_name} does not exist in the organization."})
+        response.status_code = status.BAD_REQUEST
+        return response
+
+    # if len(customers) > 0 :
+    #     for customer in customers:
+    #         if customer.name == name:
+    #             customer_projects = customer.projects.all()
+    #             customer_projects_list = []
+    #             for customer_project in customer_projects:
+                    
+    #             return response
+    #         else:
+    #             response = JsonResponse({"error": "Customer name {name} does not match with existing customer names."})
+    #             response.status_code = status.BAD_REQUEST
+    #             return response
+    # else:
+    #     response = JsonResponse({"error": "There are no customers."})
+    #     customer
+
+    # projects = structure_models.Project.objects.all()
+
+
+    # if name
+
+# def customer_accounting_info(request):
+#     customer.accounting_start_date
+
+# def get_resource_summary_by_username(request):
+#     user = request.user
+
+#     if not (user.is_authenticated or user.is_active):
+#         response = JsonResponse({})
+#         response.status_code = status.UNAUTHORIZED
+#         return response
+
+#     username = request.query_params.get("username")
+
+#     if username:
+#         username=str(username).lstrip().rstrip()
+#         if len(username)==0:
+#             username=None
+
+    
+#     return JsonResponse(dict(request.query_params), safe=False)

@@ -1,7 +1,7 @@
 from django.urls import re_path
 
 from . import views
-from .api import access_for_email, project_spend_info, customer_spend_info, fetch_job
+from .api import access_for_email, project_spend_info, customer_spend_info, fetch_job, access_for_username, whoami, list_project_users, project_short_name #, get_resource_summary_by_username
 
 
 def register_in(router):
@@ -78,4 +78,30 @@ urlpatterns = [
         fetch_job,
         name="fetch-job",
     ),
+        re_path(
+        r"^api/openportal/access_for_username/",
+        access_for_username,
+        name="username",
+    ),
+        re_path(
+        r"^api/openportal/whoami/",
+        whoami,
+        name="whoami",
+    ),
+        re_path(
+        r"^api/openportal/list_project_users/",
+        list_project_users,
+        name="list_project_users",
+    ),
+        re_path(
+        r"^api/openportal/project_short_name/",
+        project_short_name,
+        name="project_short_name",
+    ),
+        # re_path(
+        # r"^api/openportal/get_resource_summary_by_username/",
+        # get_resource_summary_by_username,
+        # name="get-resource-summary-by-username",
+    # ),
+
 ]
