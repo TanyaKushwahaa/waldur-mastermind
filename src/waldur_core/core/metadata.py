@@ -27,7 +27,7 @@ class WaldurCore(BaseModel):
         "of the user to be impersonated.",
     )
     AUTHENTICATION_METHODS: list[str] = Field(
-        ["LOCAL_SIGNIN", "SOCIAL_SIGNUP"], description="List of enabled authentication methods."
+        ["LOCAL_SIGNIN"], description="List of enabled authentication methods."
     )
     INVITATIONS_ENABLED = Field(
         True, description="Allows to disable invitations feature."

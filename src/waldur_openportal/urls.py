@@ -1,7 +1,7 @@
 from django.urls import re_path
 
 from . import views
-from .api import access_for_email, project_spend_info, customer_spend_info, fetch_job, access_for_username, whoami, list_project_users, project_short_name #, get_resource_summary_by_username
+from .api import access_for_email, project_spend_info, customer_spend_info, fetch_job, access_for_username, whoami, list_project_users, project_short_name, get_API_token #, get_resource_summary_by_username
 
 
 def register_in(router):
@@ -97,6 +97,11 @@ urlpatterns = [
         r"^api/openportal/project_short_name/",
         project_short_name,
         name="project_short_name",
+    ),
+        re_path(
+        r"^api/openportal/get_API_token/",
+        get_API_token,
+        name="get_API_token",
     ),
         # re_path(
         # r"^api/openportal/get_resource_summary_by_username/",

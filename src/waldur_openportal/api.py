@@ -1025,6 +1025,7 @@ def whoami(request):
                 "organization": f"{user.organization}",
                 "job_title": f"{user.job_title}",
                 "phone_number": f"{user.phone_number}",
+                "is_staff": f"{user.is_staff}",
                 })
                 return response
             
@@ -1165,6 +1166,7 @@ def project_short_name(request):
         response.status_code = status.BAD_REQUEST
         return response
 
+
     # if len(customers) > 0 :
     #     for customer in customers:
     #         if customer.name == name:
@@ -1185,6 +1187,97 @@ def project_short_name(request):
 
 
     # if name
+
+
+import hashlib
+import httpx
+from waldur_core.core import models
+from django.core.cache import cache
+from waldur_core.core.authentication import refresh_token
+from waldur_core.core.authentication import OIDCAuthentication
+from django.conf import settings
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework import status
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([])
+def get_API_token(request):
+    logger.info(f"request: {request}")
+    #Extract OIDC token from Authorisation header
+    auth_header = request.headers.get("Authorization", "")
+    logger.info(f"auth header: {auth_header}")
+
+    if not auth_header.lower().startswith("bearer "):
+        return JsonResponse({"error":"Authorisation header missing or invalid"}, status=status.BAD_REQUEST)
+
+    raw_oidc_token = auth_header.split(" ", 1)[1].strip()
+
+    logger.info("Got the raw OIDC token")
+
+    if not raw_oidc_token:
+        return JsonResponse({"error":"Bearer token not provided"}, status=status.BAD_REQUEST)
+
+    config = settings.WALDUR_CORE
+    introspection_url = config.get("OIDC_INTROSPECTION_URL")
+    client_id = config.get("OIDC_CLIENT_ID")
+    client_secret = config.get("OIDC_CLIENT_SECRET")
+    user_field = config.get("OIDC_USER_FIELD", "username")
+    cache_timeout = config.get("OIDC_CACHE_TIMEOUT", 300)  # default 5 min
+
+    if not (introspection_url and client_id and client_secret):
+        return JsonResponse({"error":"OIDC config incomplete"}, status=status.BAD_REQUEST)
+
+    # Use SHA-256 to hash token to avoid very long keys
+    cache_key = f"oidc_token:{hashlib.sha256(raw_oidc_token.encode()).hexdigest()}"
+
+    data = cache.get(cache_key)
+
+    logger.info(f"Data : {data}")
+
+    if not data:
+        try:
+            response = httpx.post(
+                introspection_url,
+                data={"token": raw_oidc_token},
+                auth=(client_id, client_secret),
+                timeout=5.0,
+            )
+
+        except Exception as e:
+            return JsonResponse({"error":"Introspection failed"}, status=status.BAD_REQUEST)
+
+        if response.status_code != 200:
+            return JsonResponse({"error": "Introspection endpoint error."})
+            # raise AuthenticationFailed("Introspection endpoint error.")
+
+        data = response.json()
+        if not data.get("active"):
+            return JsonResponse({"error": "Token is inactive or invalid."})
+            # raise AuthenticationFailed("Token is inactive or invalid.")
+
+        cache.set(cache_key, data, timeout=cache_timeout)
+
+    user_identifier = data.get(user_field)
+
+    logger.info(f"User Identifier: {user_identifier}")
+    if not user_identifier:
+        return JsonResponse({"error": f"Token missing '{user_field}' field"}, status=status.UNAUTHORIZED)
+
+    # GET Waldur user
+    user, _ = models.User.objects.get_or_create(username=user_identifier)
+    # logger.info(f"Is user staff? {user.is_staff}")
+    # Check staff access
+    user_access = "staff" if user.is_staff else "not a staff"
+    # logger.info(f"User access {user_access}, Full name {user.full_name}")
+    # user_email = user.email
+    # logger.info({user_name})
+    # Generate Waldur API token
+    waldur_api_token_obj = refresh_token(user)
+    waldur_api_token = waldur_api_token_obj.key
+    logger.info(f"Waldur API token: {waldur_api_token}")
+    return JsonResponse({"token":waldur_api_token, "user_access": user_access})
+
+
 
 # def customer_accounting_info(request):
 #     customer.accounting_start_date
