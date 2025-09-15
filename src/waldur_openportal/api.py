@@ -1003,33 +1003,32 @@ def whoami(request):
         response.status_code = status.UNAUTHORIZED
         return response 
     
-    name = request.query_params.get("name")
+    email = request.query_params.get("email")
 
-    if not name:
-        response = JsonResponse({"error": "A name must be provided"})
+    if not email:
+        response = JsonResponse({"error": "An email must be provided"})
         response.status_code = status.BAD_REQUEST
         return response
 
-    users = core_models.User.objects.all()
+    users = core_models.User.objects.filter(email=f"{email}")
 
     if len(users)>0:
-        for user in users:
-            logger.warning(f"User is: {user.full_name} & {user.full_name==name}")
-            if user.full_name==name:
-                response = JsonResponse({
-                "firstname": f"{user.first_name}",
-                "lastname": f"{user.last_name}",
-                "username": f"{user.username}",
-                "email": f"{user.email}",
-                "date_joined": f"{user.date_joined}",
-                "organization": f"{user.organization}",
-                "job_title": f"{user.job_title}",
-                "phone_number": f"{user.phone_number}",
-                "is_staff": f"{user.is_staff}",
-                })
-                return response
-            
-            response = JsonResponse({"error":"The name does not match or the user has been disabled."})
+        user = users[0]
+        if user.email==email:
+            response = JsonResponse({
+            "first_name": f"{user.first_name}",
+            "last_name": f"{user.last_name}",
+            "user_name": f"{user.username}",
+            "email": f"{user.email}",
+            "date_joined": f"{user.date_joined}",
+            "organization": f"{user.organization}",
+            "job_title": f"{user.job_title}",
+            "phone_number": f"{user.phone_number}",
+            "is_staff": f"{user.is_staff}",
+            })
+            return response
+        
+        response = JsonResponse({"error":"The email does not match or the user has been disabled."})
     else:
         response = JsonResponse({"No users found."})
         
@@ -1189,6 +1188,99 @@ def project_short_name(request):
     # if name
 
 
+# import hashlib
+# import httpx
+# from waldur_core.core import models
+# from django.core.cache import cache
+# from waldur_core.core.authentication import refresh_token
+# from waldur_core.core.authentication import OIDCAuthentication
+# from django.conf import settings
+# from rest_framework.exceptions import AuthenticationFailed
+# from rest_framework import status
+# @api_view(["GET"])
+# # @authentication_classes([TokenAuthentication])
+# # @permission_classes([IsAuthenticated])
+# def get_API_token(request):
+
+#     logger.error(f"request: {request}")
+    
+#     #Extract OIDC token from Authorisation header
+#     auth_header = request.headers.get("Authorization", "")
+#     logger.error(f"auth header: {auth_header}")
+
+#     if not auth_header.lower().startswith("bearer "):
+#         return JsonResponse({"error":"Authorisation header missing or invalid"}, status=status.BAD_REQUEST)
+
+#     raw_oidc_token = auth_header.split(" ", 1)[1].strip()
+
+#     logger.error("Got the raw OIDC token")
+
+#     if not raw_oidc_token:
+#         return JsonResponse({"error":"Bearer token not provided"}, status=status.BAD_REQUEST)
+
+#     config = settings.WALDUR_CORE
+#     introspection_url = config.get("OIDC_INTROSPECTION_URL")
+#     client_id = config.get("OIDC_CLIENT_ID")
+#     client_secret = config.get("OIDC_CLIENT_SECRET")
+#     user_field = config.get("OIDC_USER_FIELD", "username")
+#     cache_timeout = config.get("OIDC_CACHE_TIMEOUT", 300)  # default 5 min
+
+#     logger.error(f"{config}, {introspection_url}, {client_id}, {client_secret}, {user_field}, {cache_timeout}")
+
+#     if not (introspection_url and client_id and client_secret):
+#         return JsonResponse({"error":"OIDC config incomplete"}, status=status.BAD_REQUEST)
+
+#     # Use SHA-256 to hash token to avoid very long keys
+#     cache_key = f"oidc_token:{hashlib.sha256(raw_oidc_token.encode()).hexdigest()}"
+
+#     data = cache.get(cache_key)
+
+#     logger.info(f"Data : {data}")
+
+#     if not data:
+#         try:
+#             response = httpx.post(
+#                 introspection_url,
+#                 data={"token": raw_oidc_token},
+#                 auth=(client_id, client_secret),
+#                 timeout=5.0,
+#             )
+
+#         except Exception as e:
+#             return JsonResponse({"error":"Introspection failed"}, status=status.BAD_REQUEST)
+
+#         if response.status_code != 200:
+#             return JsonResponse({"error": "Introspection endpoint error."})
+#             # raise AuthenticationFailed("Introspection endpoint error.")
+
+#         data = response.json()
+#         if not data.get("active"):
+#             return JsonResponse({"error": "Token is inactive or invalid."})
+#             # raise AuthenticationFailed("Token is inactive or invalid.")
+
+#         cache.set(cache_key, data, timeout=cache_timeout)
+
+#     user_identifier = data.get(user_field)
+
+#     logger.info(f"User Identifier: {user_identifier}")
+#     if not user_identifier:
+#         return JsonResponse({"error": f"Token missing '{user_field}' field"}, status=status.UNAUTHORIZED)
+
+#     # GET Waldur user
+#     user, _ = models.User.objects.get_or_create(username=user_identifier)
+#     # logger.info(f"Is user staff? {user.is_staff}")
+#     # Check staff access
+#     user_access = "staff" if user.is_staff else "not a staff"
+#     logger.info(f"User: {user}")
+#     # logger.info(f"User access {user_access}, Full name {user.full_name}")
+#     user_email = user.email
+#     # logger.info({user_name})
+#     # Generate Waldur API token
+#     waldur_api_token_obj = refresh_token(user)
+#     waldur_api_token = waldur_api_token_obj.key
+#     logger.info(f"Waldur API token: {waldur_api_token}")
+#     return JsonResponse({"token":waldur_api_token, "user_access": user_access, "user_email": user_email})
+
 import hashlib
 import httpx
 from waldur_core.core import models
@@ -1198,21 +1290,23 @@ from waldur_core.core.authentication import OIDCAuthentication
 from django.conf import settings
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework import status
+from rest_framework.authtoken.models import Token
+from waldur_core.core.authentication import set_user_context
+
 @api_view(["GET"])
 @authentication_classes([])
 @permission_classes([])
 def get_API_token(request):
-    logger.info(f"request: {request}")
+    
     #Extract OIDC token from Authorisation header
     auth_header = request.headers.get("Authorization", "")
-    logger.info(f"auth header: {auth_header}")
 
     if not auth_header.lower().startswith("bearer "):
         return JsonResponse({"error":"Authorisation header missing or invalid"}, status=status.BAD_REQUEST)
 
     raw_oidc_token = auth_header.split(" ", 1)[1].strip()
 
-    logger.info("Got the raw OIDC token")
+    # logger.error("Extracted the raw OIDC token")
 
     if not raw_oidc_token:
         return JsonResponse({"error":"Bearer token not provided"}, status=status.BAD_REQUEST)
@@ -1224,15 +1318,20 @@ def get_API_token(request):
     user_field = config.get("OIDC_USER_FIELD", "username")
     cache_timeout = config.get("OIDC_CACHE_TIMEOUT", 300)  # default 5 min
 
+    # logger.error(f"WALDUR_CORE config: {config}")
+    # logger.error(f"introspection_url: {introspection_url}")
+    # logger.error(f"client_id: {client_id}")
+    # logger.error(f"client_secret: {client_secret}") 
+    # logger.error(f"user_field: {user_field}")
+    # logger.error(f"cache_timeout: {cache_timeout}")
+
     if not (introspection_url and client_id and client_secret):
-        return JsonResponse({"error":"OIDC config incomplete"}, status=status.BAD_REQUEST)
+        raise JsonResponse({"error":"OIDC config incomplete"}, status=status.BAD_REQUEST)
 
     # Use SHA-256 to hash token to avoid very long keys
     cache_key = f"oidc_token:{hashlib.sha256(raw_oidc_token.encode()).hexdigest()}"
 
     data = cache.get(cache_key)
-
-    logger.info(f"Data : {data}")
 
     if not data:
         try:
@@ -1257,25 +1356,33 @@ def get_API_token(request):
 
         cache.set(cache_key, data, timeout=cache_timeout)
 
+    # logger.error(f"Introspection response: {response.json()}")
     user_identifier = data.get(user_field)
 
-    logger.info(f"User Identifier: {user_identifier}")
     if not user_identifier:
         return JsonResponse({"error": f"Token missing '{user_field}' field"}, status=status.UNAUTHORIZED)
 
     # GET Waldur user
-    user, _ = models.User.objects.get_or_create(username=user_identifier)
-    # logger.info(f"Is user staff? {user.is_staff}")
+    user, _ = core_models.User.objects.get_or_create(username=user_identifier)
+    set_user_context(user)
+
     # Check staff access
     user_access = "staff" if user.is_staff else "not a staff"
-    # logger.info(f"User access {user_access}, Full name {user.full_name}")
-    # user_email = user.email
-    # logger.info({user_name})
+
+    # Sync email with Keycloak response email
+    email = data.get("email") 
+    if email and user.email != email:
+        user_email = user.email # Sync email with response returned from Keycloak
+        user.save(update_fields=["email"])
+
     # Generate Waldur API token
     waldur_api_token_obj = refresh_token(user)
     waldur_api_token = waldur_api_token_obj.key
-    logger.info(f"Waldur API token: {waldur_api_token}")
-    return JsonResponse({"token":waldur_api_token, "user_access": user_access})
+
+    return JsonResponse({"token":waldur_api_token, "user_access": user_access, "user_email": email})
+
+
+
 
 
 
